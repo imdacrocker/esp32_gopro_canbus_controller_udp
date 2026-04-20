@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GoPro Controller</title>
+    <style>
+        /* ---- Root font scale ---- */
+        html { font-size: 20px; }
+
+        /* ---- Base ---- */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            max-width: 480px;
+            margin: 0 auto;
+            /* Extra bottom padding so content doesn't hide under the fixed button bar */
+            padding: 0 1em 5em;
+        }
+
+        /* ---- Page header ---- */
+        #page-header {
+            margin: 0 -1em 1em;
+            padding: 16px 20px;
+            text-align: center;
+            background: #fff;
+            border-bottom: 1px solid #ddd;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+        #page-header h1 {
+            font-size: 1.15rem;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            color: #222;
+            margin: 0;
+        }
+        #status { color: #555; margin: 0.5em 0 1em; min-height: 1.2em; }
+
+        /* ---- Camera Status section ---- */
+        #cam-status-section {
+            margin: 0 0 0.8em;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        #cam-section-title {
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: #888;
+            padding: 10px 14px 8px;
+            border-bottom: 1px solid #ddd;
+            background: #f8f8f8;
+        }
+
+        /* ---- Record All / Stop All (manual mode only) ---- */
+        #control-bar {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            padding: 14px;
+            border-bottom: 1px solid #ddd;
+        }
+        #start-btn {
+            border: none; border-radius: 8px;
+            font-size: 0.85rem; font-weight: 700;
+            padding: 12px 10px; min-height: 48px;
+            cursor: pointer; white-space: nowrap;
+            background: #27ae60; color: #fff;
+        }
+        #stop-btn {
+            border: none; border-radius: 8px;
+            font-size: 0.85rem; font-weight: 700;
+            padding: 12px 10px; min-height: 48px;
+            cursor: pointer; white-space: nowrap;
+            background: #e74c3c; color: #fff;
+        }
+        #start-btn:disabled, #stop-btn:disabled { opacity: 0.5; cursor: default; }
+
+        /* ---- Camera cards ---- */
+        .camera-card {
+            padding: 16px 14px;
+            border-bottom: 1px solid #eee;
+        }
+        .cam-meta { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+        .cam-number { font-size: 0.95rem; font-weight: 600; color: #222; }
+        .cam-display-name {
+            font-size: 0.7rem; font-weight: 700;
+            color: #999; letter-spacing: 0.06em; text-transform: uppercase;
+        }
+        .cam-model-name { font-size: 0.72rem; color: #999; margin-bottom: 12px; }
+        .cam-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+        /* Status badge — dot + text */
+        .status-badge { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.88rem; }
+        .status-dot   { border-radius: 50%; flex-shrink: 0; }
+        .status-badge.disconnected .status-dot { display: none; }
+        .status-badge.disconnected             { color: #999; }
+        .status-badge.connected .status-dot    { width: 9px; height: 9px; background: #2980b9; }
+        .status-badge.connected                { color: #2980b9; }
+        .status-badge.not-recording .status-dot { width: 9px; height: 9px; background: #f39c12; }
+        .status-badge.not-recording             { color: #f39c12; }
+        .status-badge.recording .status-dot    { width: 9px; height: 9px; background: #27ae60; animation: cam-pulse 1.2s infinite; }
+        .status-badge.recording                { color: #2e7d32; }
+        @keyframes cam-pulse {
+            0%, 100% { opacity: 1; }
+            50%       { opacity: 0.25; }
+        }
+
+        /* Per-camera shutter buttons */
+        .cam-shutter-btn {
+            border: none; border-radius: 8px;
+            font-size: 0.88rem; font-weight: 700;
+            padding: 11px 20px; min-height: 44px;
+            cursor: pointer; white-space: nowrap;
+        }
+        .cam-shutter-start { background: #27ae60; color: #fff; }
+        .cam-shutter-stop  { background: #e74c3c; color: #fff; }
+        .cam-shutter-btn:disabled { background: #e0e0e0; color: #bbb; cursor: default; }
+
+        #cam-status-empty { color: #888; font-size: 0.9rem; padding: 1em 14px; display: block; }
+
+        /* ---- Fixed bottom bar ---- */
+        #manage-bar {
+            position: fixed; bottom: 0; left: 0; right: 0;
+            background: #fff; border-top: 1px solid #ddd;
+            padding: 0.75em 1em;
+            display: flex; justify-content: center;
+            z-index: 100;
+        }
+        #manage-btn {
+            width: 100%; max-width: 480px;
+            background: #2980b9;
+            border: none;
+            color: #fff;
+            border-radius: 8px;
+            font-size: 0.88rem;
+            font-weight: 700;
+            padding: 12px 18px;
+            min-height: 48px;
+            cursor: pointer;
+        }
+        #manage-btn:hover { background: #2471a3; }
+
+        /* ---- RaceCapture Status section ---- */
+        #rc-status-section {
+            margin: 0.4em 0 0.8em;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        #rc-section-title {
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: #888;
+            padding: 10px 14px 8px;
+            border-bottom: 1px solid #ddd;
+            background: #f8f8f8;
+        }
+        #rc-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+        }
+        .rc-cell {
+            padding: 16px 14px 14px;
+        }
+        .rc-cell:first-child {
+            border-right: 1px solid #ddd;
+        }
+        .rc-label {
+            font-size: 0.68rem;
+            color: #999;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-bottom: 6px;
+        }
+        .rc-value {
+            font-size: 1.05rem;
+            font-weight: 600;
+        }
+        .rc-logging     { color: #27ae60; }
+        .rc-not-logging { color: #f39c12; }
+        .rc-unknown     { color: #e74c3c; }
+        #utc-display { font-size: 0.95rem; color: #555; font-family: monospace; font-weight: 600; }
+
+        /* ---- Auto-control section ---- */
+        #auto-control-section {
+            margin: 0 0 0.8em;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        #auto-control-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 14px;
+        }
+        .auto-control-text { flex: 1; min-width: 0; }
+        .auto-control-label {
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: #222;
+            display: block;
+            margin-bottom: 4px;
+        }
+        .auto-control-sub {
+            font-size: 0.72rem;
+            color: #888;
+            line-height: 1.4;
+            display: block;
+        }
+        .toggle-wrap {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+        .toggle-state-text {
+            font-size: 0.78rem;
+            font-weight: 600;
+            min-width: 26px;
+            text-align: right;
+        }
+        .toggle-state-text.on  { color: #27ae60; }
+        .toggle-state-text.off { color: #999; }
+        .toggle-control {
+            position: relative;
+            width: 56px;
+            height: 32px;
+            flex-shrink: 0;
+        }
+        .toggle-track {
+            position: absolute;
+            inset: 0;
+            border-radius: 16px;
+            background: #ccc;
+            transition: background 0.2s;
+        }
+        .toggle-track.on { background: #27ae60; }
+        .toggle-thumb {
+            position: absolute;
+            top: 4px;
+            left: 4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #fff;
+            transition: left 0.2s;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+        }
+        .toggle-thumb.on { left: 28px; }
+
+
+        /* ---- Modal overlay (slides up from bottom) ---- */
+        #modal-overlay {
+            position: fixed; inset: 0;
+            background: rgba(0, 0, 0, 0.45);
+            z-index: 200;
+            display: flex; align-items: flex-end; justify-content: center;
+        }
+        #modal-overlay.hidden { display: none; }
+        .modal {
+            background: #fff;
+            border-radius: 12px 12px 0 0;
+            width: 100%; max-width: 480px;
+            max-height: 85vh; overflow-y: auto;
+            padding: 0 0 2em;
+        }
+        .modal-header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 14px 16px;
+            border-bottom: 1px solid #ddd;
+            position: sticky; top: 0;
+            background: #fff;
+            z-index: 10;
+        }
+        .modal-title {
+            font-size: 1rem;
+            font-weight: 700;
+            color: #222;
+        }
+        .modal-done-btn {
+            background: #2980b9;
+            border: none; color: #fff;
+            border-radius: 8px;
+            font-size: 0.88rem; font-weight: 700;
+            padding: 8px 16px; min-height: 36px;
+            cursor: pointer;
+        }
+        .modal-done-btn:hover { background: #2471a3; }
+
+        /* ---- Modal sections ---- */
+        .modal-section { padding: 16px 16px 0; }
+        .modal-section-title {
+            font-size: 0.65rem; font-weight: 700;
+            letter-spacing: 0.1em; text-transform: uppercase;
+            color: #999; margin-bottom: 12px;
+            display: flex; align-items: center; gap: 8px;
+        }
+        .modal-paired-count { font-size: 0.65rem; font-weight: 700; color: #bbb; }
+        .modal-divider { height: 1px; background: #ddd; margin: 18px 0 0; }
+        .empty-msg { color: #888; font-size: 0.88rem; margin: 0.4em 0; }
+
+        /* ---- Paired camera rows ---- */
+        .modal-paired-row {
+            display: flex; align-items: center; justify-content: space-between;
+            background: #fafafa; border: 1px solid #eee;
+            border-radius: 8px; padding: 12px 14px; margin-bottom: 8px;
+        }
+        .modal-paired-cam-name { font-size: 0.9rem; font-weight: 600; color: #222; margin-bottom: 2px; }
+        .modal-paired-cam-meta { font-size: 0.72rem; color: #999; }
+        .forget-btn {
+            border: none; background: #e74c3c; color: #fff;
+            border-radius: 7px; font-size: 0.82rem; font-weight: 700;
+            padding: 10px 16px; min-height: 40px;
+            cursor: pointer; white-space: nowrap; flex-shrink: 0;
+        }
+        .forget-btn:hover { background: #c0392b; }
+
+        /* ---- Scan button ---- */
+        #scan-btn {
+            border: none; border-radius: 8px;
+            font-size: 0.88rem; font-weight: 700;
+            padding: 12px 18px; min-height: 48px;
+            cursor: pointer; white-space: nowrap;
+            background: #2980b9; color: #fff;
+        }
+        #scan-btn.scanning {
+            background: #f0f0f0; border: 1px solid #ccc; color: #333;
+        }
+        #scan-btn:disabled { opacity: 0.5; cursor: default; }
+        #modal-status { color: #555; font-size: 0.88rem; min-height: 1.2em; margin: 0.6em 0 0; }
+
+        /* ---- Found camera rows ---- */
+        .found-camera-row {
+            display: flex; align-items: center; justify-content: space-between;
+            background: #fafafa; border: 1px solid #eee;
+            border-radius: 8px; padding: 12px 14px; margin-bottom: 8px;
+        }
+        .found-cam-name { font-size: 0.88rem; font-weight: 600; color: #222; }
+        .found-cam-addr { font-size: 0.72rem; color: #999; margin-top: 2px; }
+        .pair-this-btn {
+            border: none; background: #2980b9; color: #fff;
+            border-radius: 8px; font-size: 0.88rem; font-weight: 700;
+            padding: 10px 16px; min-height: 40px;
+            cursor: pointer; white-space: nowrap; flex-shrink: 0;
+        }
+        .pair-this-btn:hover { background: #2471a3; }
+    </style>
+</head>
+<body>
+    <div id="page-header">
+        <h1>GoPro CAN-BUS Controller</h1>
+    </div>
+
+    <div id="rc-status-section">
+        <div id="rc-section-title">RaceCapture Status</div>
+        <div id="rc-grid">
+            <div class="rc-cell">
+                <div class="rc-label">Logging</div>
+                <div id="rc-logging-pill" class="rc-value rc-unknown">Unknown</div>
+            </div>
+            <div class="rc-cell">
+                <div class="rc-label">Last Received UTC</div>
+                <div id="utc-display" class="rc-value">--:--:--</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="auto-control-section">
+        <div id="auto-control-row">
+            <div class="auto-control-text">
+                <span class="auto-control-label">Automatic Control</span>
+                <span class="auto-control-sub">Cameras will start and stop recording automatically based on the RaceCapture logging status.</span>
+            </div>
+            <div class="toggle-wrap" onclick="setAutoControl(!autoControlEnabled)">
+                <span id="toggle-state-text" class="toggle-state-text on">On</span>
+                <div class="toggle-control">
+                    <div id="toggle-track" class="toggle-track on"></div>
+                    <div id="toggle-thumb" class="toggle-thumb on"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <p id="status"></p>
+
+    <!-- Camera Status section — control bar, live list, and manage button -->
+    <div id="cam-status-section">
+        <div id="cam-section-title">Camera Status</div>
+
+        <!-- Record All / Stop All — only visible when Automatic Control is off -->
+        <div id="control-bar" style="display:none;">
+            <button id="start-btn" onclick="sendShutter(true)">Record All</button>
+            <button id="stop-btn"  onclick="sendShutter(false)">Stop All</button>
+        </div>
+
+        <div id="cam-status-list"><span id="cam-status-empty">No cameras paired.</span></div>
+    </div>
+
+    <div id="manage-bar">
+        <button id="manage-btn" onclick="openModal()">+ Add / Manage Cameras</button>
+    </div>
+
+    <!-- ============================================================
+         Add / Manage Cameras Modal (bottom sheet)
+    ============================================================ -->
+    <div id="modal-overlay" class="hidden">
+        <div class="modal">
+            <div class="modal-header">
+                <span class="modal-title">Manage Cameras</span>
+                <button class="modal-done-btn" onclick="closeModal()">Done</button>
+            </div>
+
+            <!-- Section 1: scan / pair a new camera -->
+            <div class="modal-section">
+                <div class="modal-section-title">Pair a New Camera</div>
+                <button id="scan-btn" onclick="handleScanButton()">Scan for Cameras</button>
+                <p id="modal-status"></p>
+                <div id="results"></div>
+            </div>
+
+            <div class="modal-divider"></div>
+
+            <!-- Section 2: paired cameras with forget option -->
+            <div class="modal-section" style="padding-top:16px;">
+                <div class="modal-section-title">
+                    Paired Cameras
+                    <span id="modal-paired-count" class="modal-paired-count"></span>
+                </div>
+                <div id="modal-paired-list">
+                    <p class="empty-msg">No cameras paired.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        var pollTimer              = null;
+        var countdownTimer         = null;
+        var scanning               = false;
+        var modalPairedRefreshTimer = null;
+        /* Mirrors the firmware's auto-control flag.  true = firmware boot default.
+         * Updated on every /api/auto-control poll and on manual toggle. */
+        var autoControlEnabled = true;
+
+        /* ---- Utility ---- */
+
+        function setStatus(msg) {
+            document.getElementById('status').textContent = msg;
+        }
+
+        function setScanStatus(msg) {
+            document.getElementById('modal-status').textContent = msg;
+        }
+
+        /* ---- Manual control visibility ---- */
+
+        function updateManualControlVisibility() {
+            /* Show the all-camera control bar only in manual mode */
+            document.getElementById('control-bar').style.display =
+                autoControlEnabled ? 'none' : 'grid';
+            /* Per-camera buttons are rendered inside refreshCameraStatus(),
+             * so force an immediate re-render to add/remove them right away. */
+            refreshCameraStatus();
+        }
+
+        function updateToggleUI() {
+            var track     = document.getElementById('toggle-track');
+            var thumb     = document.getElementById('toggle-thumb');
+            var stateText = document.getElementById('toggle-state-text');
+            if (autoControlEnabled) {
+                track.classList.add('on');
+                thumb.classList.add('on');
+                stateText.textContent = 'On';
+                stateText.className   = 'toggle-state-text on';
+            } else {
+                track.classList.remove('on');
+                thumb.classList.remove('on');
+                stateText.textContent = 'Off';
+                stateText.className   = 'toggle-state-text off';
+            }
+        }
+
+        /* ---- Modal open / close ---- */
+
+        function openModal() {
+            document.getElementById('modal-overlay').classList.remove('hidden');
+            refreshModalPairedCameras();
+            modalPairedRefreshTimer = setInterval(refreshModalPairedCameras, 2000);
+        }
+
+        function closeModal() {
+            /* Cancel any running scan so the BLE radio isn't left scanning */
+            if (scanning) { cancelScan(); }
+
+            /* Stop the modal's paired-camera refresh */
+            if (modalPairedRefreshTimer) {
+                clearInterval(modalPairedRefreshTimer);
+                modalPairedRefreshTimer = null;
+            }
+
+            /* Reset modal UI state */
+            document.getElementById('results').innerHTML   = '';
+            document.getElementById('modal-paired-list').innerHTML =
+                '<p class="empty-msg">No cameras paired.</p>';
+            setScanStatus('');
+
+            document.getElementById('modal-overlay').classList.add('hidden');
+        }
+
+        /* Clicking the backdrop (outside the card) closes the modal */
+        document.getElementById('modal-overlay').addEventListener('click', function (e) {
+            if (e.target === this) { closeModal(); }
+        });
+
+        /* ---- Modal: paired camera list (name + remove only) ---- */
+
+        function refreshModalPairedCameras() {
+            fetch('/api/paired-cameras')
+                .then(function (r) { return r.json(); })
+                .then(function (cameras) {
+                    var list     = document.getElementById('modal-paired-list');
+                    var countEl  = document.getElementById('modal-paired-count');
+                    if (countEl) { countEl.textContent = cameras.length > 0 ? cameras.length : ''; }
+                    if (cameras.length === 0) {
+                        list.innerHTML = '<p class="empty-msg">No cameras paired yet.</p>';
+                        return;
+                    }
+                    var html = '';
+                    cameras.forEach(function (cam) {
+                        var displayName = cam.model_name || cam.name;
+                        /* Escape for use inside an onclick string attribute */
+                        var safeName = displayName.replace(/\\/g, '\\\\')
+                                                  .replace(/'/g, "\\'");
+                        /* Build the meta line: model (if separate) · Cam N */
+                        var metaParts = [];
+                        if (cam.model_name && cam.model_name !== cam.name) {
+                            metaParts.push(cam.model_name);
+                        }
+                        metaParts.push('Cam ' + cam.index);
+                        html += '<div class="modal-paired-row">'
+                              + '<div>'
+                              + '<div class="modal-paired-cam-name">' + displayName + '</div>'
+                              + '<div class="modal-paired-cam-meta">' + metaParts.join(' · ') + '</div>'
+                              + '</div>'
+                              + '<button class="forget-btn" '
+                              +   'onclick="modalRemoveCamera(' + cam.slot + ',\'' + safeName + '\')">'
+                              + 'Forget</button>'
+                              + '</div>';
+                    });
+                    list.innerHTML = html;
+                })
+                .catch(function () {});
+        }
+
+        function modalRemoveCamera(slot, name) {
+            if (!confirm('Remove "' + name + '"?\nIt will need to re-pair before it can reconnect.')) {
+                return;
+            }
+            fetch('/api/remove-camera', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ slot: slot })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function () {
+                refreshModalPairedCameras();
+                refreshCameraStatus();   /* keep main screen in sync */
+            })
+            .catch(function () {});
+        }
+
+        /* ---- Main screen: camera status ---- */
+
+        var BADGE_LABEL = {
+            disconnected:  'Not Connected',
+            connected:     'Connected',
+            recording:     'Recording',
+            not_recording: 'Not Recording'
+        };
+
+        /* Maps API status string to the CSS class on .status-badge */
+        var BADGE_CLASS = {
+            disconnected:  'disconnected',
+            connected:     'connected',
+            recording:     'recording',
+            not_recording: 'not-recording'
+        };
+
+        function refreshCameraStatus() {
+            fetch('/api/paired-cameras')
+                .then(function (r) { return r.json(); })
+                .then(function (cameras) {
+                    var list = document.getElementById('cam-status-list');
+                    if (cameras.length === 0) {
+                        list.innerHTML = '<span id="cam-status-empty">No cameras paired.</span>';
+                        return;
+                    }
+                    var html = '';
+                    cameras.forEach(function (cam) {
+                        var label      = BADGE_LABEL[cam.status] || cam.status;
+                        var badgeCls   = BADGE_CLASS[cam.status]  || 'disconnected';
+
+                        /* Show cam.name as the display name; if model_name exists and
+                         * differs, show it on a second line */
+                        var nameHtml  = '';
+                        var modelHtml = '';
+                        if (cam.name) {
+                            nameHtml = '<span class="cam-display-name">' + cam.name + '</span>';
+                        }
+                        if (cam.model_name && cam.model_name !== cam.name) {
+                            modelHtml = '<div class="cam-model-name">' + cam.model_name + '</div>';
+                        }
+
+                        /* Per-camera shutter button — only in manual mode,
+                         * only when connected and not disconnected.
+                         * id="cam-shutter-N" lets setCameraRecording() disable it
+                         * immediately; the next poll re-renders a fresh enabled button. */
+                        var btn = '';
+                        if (!autoControlEnabled && cam.status === 'not_recording') {
+                            btn = '<button id="cam-shutter-' + cam.slot + '"'
+                                + ' class="cam-shutter-btn cam-shutter-start"'
+                                + ' onclick="setCameraRecording(' + cam.slot + ',true)">'
+                                + 'Record</button>';
+                        } else if (!autoControlEnabled && cam.status === 'recording') {
+                            btn = '<button id="cam-shutter-' + cam.slot + '"'
+                                + ' class="cam-shutter-btn cam-shutter-stop"'
+                                + ' onclick="setCameraRecording(' + cam.slot + ',false)">'
+                                + 'Stop</button>';
+                        }
+
+                        html += '<div class="camera-card">'
+                              + '<div class="cam-meta">'
+                              + '<span class="cam-number">Cam ' + cam.index + '</span>'
+                              + nameHtml
+                              + '</div>'
+                              + modelHtml
+                              + '<div class="cam-footer">'
+                              + '<span class="status-badge ' + badgeCls + '">'
+                              + '<span class="status-dot"></span> ' + label
+                              + '</span>'
+                              + btn
+                              + '</div>'
+                              + '</div>';
+                    });
+                    list.innerHTML = html;
+                })
+                .catch(function () {});
+        }
+
+        refreshCameraStatus();
+        setInterval(refreshCameraStatus, 3000);
+
+        /* ---- RC logging state + UTC + auto-control (polled together) ---- */
+
+        var RC_LOGGING_LABELS = {
+            'logging':     'Logging',
+            'not_logging': 'Not Logging',
+            'unknown':     'Unknown'
+        };
+
+        function refreshLoggingState() {
+            fetch('/api/logging-state')
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    var s  = data.state || 'unknown';
+                    var el = document.getElementById('rc-logging-pill');
+                    el.className   = 'rc-value rc-' + s.replace('_', '-');
+                    el.textContent = RC_LOGGING_LABELS[s] || s;
+                })
+                .catch(function () {});
+
+            fetch('/api/utc')
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    var utcEl = document.getElementById('utc-display');
+                    if (data.valid) {
+                        var d = new Date(data.epoch_ms);
+                        var h = String(d.getUTCHours()).padStart(2, '0');
+                        var m = String(d.getUTCMinutes()).padStart(2, '0');
+                        var s = String(d.getUTCSeconds()).padStart(2, '0');
+                        utcEl.textContent = h + ':' + m + ':' + s;
+                    } else {
+                        utcEl.textContent = 'No GPS';
+                    }
+                })
+                .catch(function () {});
+
+            fetch('/api/auto-control')
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    var prev = autoControlEnabled;
+                    autoControlEnabled = !!data.enabled;
+                    updateToggleUI();
+                    /* Only re-render when the value actually changed */
+                    if (autoControlEnabled !== prev) { updateManualControlVisibility(); }
+                })
+                .catch(function () {});
+        }
+
+        refreshLoggingState();
+        setInterval(refreshLoggingState, 2000);
+
+        /* ---- Auto-control toggle ---- */
+
+        function setAutoControl(enabled) {
+            fetch('/api/auto-control', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ enabled: enabled })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                autoControlEnabled = !!data.enabled;
+                updateToggleUI();
+                updateManualControlVisibility();
+            })
+            .catch(function () {
+                /* On error, re-fetch the real state so the toggle isn't left lying */
+                fetch('/api/auto-control')
+                    .then(function (r) { return r.json(); })
+                    .then(function (data) {
+                        autoControlEnabled = !!data.enabled;
+                        updateToggleUI();
+                        updateManualControlVisibility();
+                    })
+                    .catch(function () {});
+            });
+        }
+
+        /* ---- Scan (lives inside the modal) ---- */
+
+        function setScanningState(active) {
+            scanning = active;
+            var btn = document.getElementById('scan-btn');
+            btn.textContent = active ? 'Cancel Scan' : 'Scan for Cameras';
+            if (active) {
+                btn.classList.add('scanning');
+            } else {
+                btn.classList.remove('scanning');
+            }
+        }
+
+        function handleScanButton() {
+            if (scanning) { cancelScan(); } else { startScan(); }
+        }
+
+        function startScan() {
+            document.getElementById('results').innerHTML = '';
+            setScanningState(true);
+
+            fetch('/api/scan', { method: 'POST' })
+                .then(function (r) { return r.json(); })
+                .then(function () {
+                    pollTimer = setInterval(pollCameras, 1000);
+
+                    /* Countdown from 120s, updating the status line each second */
+                    var secondsLeft = 120;
+                    setScanStatus('Scanning\u2026 ' + secondsLeft + 's');
+                    countdownTimer = setInterval(function () {
+                        secondsLeft--;
+                        if (secondsLeft > 0) {
+                            setScanStatus('Scanning\u2026 ' + secondsLeft + 's');
+                        }
+                    }, 1000);
+
+                    setTimeout(function () {
+                        if (scanning) { stopScan(); }
+                    }, 121000);
+                })
+                .catch(function () {
+                    setScanStatus('Error starting scan.');
+                    setScanningState(false);
+                });
+        }
+
+        function stopScan() {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            clearInterval(countdownTimer);
+            countdownTimer = null;
+            pollCameras();   /* final poll */
+            setScanStatus('Scan complete.');
+            setScanningState(false);
+        }
+
+        function cancelScan() {
+            fetch('/api/scan-cancel', { method: 'POST' }).catch(function () { /* best-effort */ });
+            clearInterval(pollTimer);
+            pollTimer = null;
+            clearInterval(countdownTimer);
+            countdownTimer = null;
+            setScanStatus('Scan cancelled.');
+            setScanningState(false);
+        }
+
+        function pollCameras() {
+            Promise.all([
+                fetch('/api/cameras').then(function (r) { return r.json(); }),
+                fetch('/api/paired-cameras').then(function (r) { return r.json(); })
+            ])
+            .then(function (results) {
+                var discovered  = results[0];
+                var paired      = results[1];
+                var pairedAddrs = {};
+                paired.forEach(function (cam) { pairedAddrs[cam.addr] = true; });
+                var unpaired = discovered.filter(function (cam) { return !pairedAddrs[cam.addr]; });
+                renderCameras(unpaired);
+            })
+            .catch(function () {});
+        }
+
+        function renderCameras(cameras) {
+            var div = document.getElementById('results');
+            if (cameras.length === 0) {
+                div.innerHTML = '<p class="empty-msg">No cameras found yet.</p>';
+                return;
+            }
+            var html = '';
+            cameras.forEach(function (cam) {
+                html += '<div class="found-camera-row">'
+                      + '<div>'
+                      + '<div class="found-cam-name">' + cam.name + '</div>'
+                      + '<div class="found-cam-addr">' + cam.addr + '&nbsp;&nbsp;' + cam.rssi + ' dBm</div>'
+                      + '</div>'
+                      + '<button class="pair-this-btn" onclick="pairCamera(\''
+                      + cam.addr + '\',' + cam.addr_type + ')">Pair</button>'
+                      + '</div>';
+            });
+            div.innerHTML = html;
+        }
+
+        function pairCamera(addr, addrType) {
+            /* Pairing cancels the BLE scan on the firmware side — reflect that in the UI */
+            if (scanning) {
+                cancelScan();
+                clearInterval(pollTimer);
+                pollTimer = null;
+                setScanningState(false);
+            }
+            setScanStatus('Pairing with ' + addr + '\u2026');
+            fetch('/api/pair', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ addr: addr, addr_type: addrType })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function () {
+                setScanStatus('Pairing initiated \u2014 camera should appear in the list shortly.');
+                document.getElementById('results').innerHTML = '';
+            })
+            .catch(function () { setScanStatus('Error sending pair request.'); });
+        }
+
+        /* ---- Per-camera shutter toggle ---- */
+
+        function setCameraRecording(slot, on) {
+            /* Disable immediately — stays disabled until the next refreshCameraStatus()
+             * re-renders the list, which naturally produces a fresh enabled button. */
+            var btn = document.getElementById('cam-shutter-' + slot);
+            if (btn) { btn.disabled = true; }
+
+            fetch('/api/shutter', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ slot: slot, on: on })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                var n = data.dispatched || 0;
+                if (n === 0) {
+                    setStatus('Camera ' + (slot + 1) + ' not ready.');
+                } else {
+                    setStatus((on ? 'Record started' : 'Record stopped') +
+                              ' on camera ' + (slot + 1) + '.');
+                }
+            })
+            .catch(function () { setStatus('Error sending shutter command.'); });
+        }
+
+        /* ---- Shutter (start / stop recording — all cameras) ---- */
+
+        function sendShutter(on) {
+            var startBtn = document.getElementById('start-btn');
+            var stopBtn  = document.getElementById('stop-btn');
+            startBtn.disabled = true;
+            stopBtn.disabled  = true;
+            setStatus((on ? 'Starting' : 'Stopping') + ' recording\u2026');
+
+            fetch('/api/shutter', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ on: on })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                var n = data.dispatched || 0;
+                if (n === 0) {
+                    setStatus('No cameras ready \u2014 is any camera connected and GATT-set-up?');
+                } else {
+                    setStatus((on ? 'Record started' : 'Record stopped') +
+                              ' on ' + n + ' camera' + (n === 1 ? '' : 's') + '.');
+                }
+            })
+            .catch(function () { setStatus('Error sending shutter command.'); })
+            .finally(function () {
+                startBtn.disabled = false;
+                stopBtn.disabled  = false;
+            });
+        }
+    </script>
+</body>
+</html>
